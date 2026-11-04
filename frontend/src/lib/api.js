@@ -20,7 +20,10 @@ export async function api(path, opts = {}) {
   })
   if (!res.ok) {
     const detail = (await res.json().catch(() => ({}))).detail
-    throw new Error(detail || `Erro ${res.status}`)
+    const message = Array.isArray(detail)
+      ? detail.map(d => d.msg || JSON.stringify(d)).join('; ')
+      : detail
+    throw new Error(message || `Erro ${res.status}`)
   }
   return res.json()
 }
