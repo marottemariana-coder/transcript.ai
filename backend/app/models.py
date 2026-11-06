@@ -103,3 +103,38 @@ class SpeakerProfile(Base):
     embedding: Mapped[list] = mapped_column(JSON)  # vetor de voz (ECAPA), comparado por cosseno
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.utcnow)
     user: Mapped["User"] = relationship(back_populates="speakers")
+
+
+class OAuthClient(Base):
+    """Cliente MCP registrado dinamicamente (RFC 7591) — ex.: o conector do Claude.ai."""
+    __tablename__ = "oauth_clients"
+    client_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_secret: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    redirect_uris: Mapped[list] = mapped_column(JSON, default=list)
+    token_endpoint_auth_method: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    grant_types: Mapped[list] = mapped_column(JSON, default=list)
+    response_types: Mapped[list] = mapped_column(JSON, default=list)
+    scope: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    client_id_issued_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    client_secret_expires_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class OAuthAuthRequest(Base):
+    """Pedido de autorizacao OAuth em andamento (fluxo /authorize -> /oauth/login -> /token).
+
+    A mesma linha serve de "pedido pendente" (authorized=False, sem user_id) e,
+    apos o login em /oauth/login, de authorization code resgatavel uma unica vez
+    em /token — evita manter duas tabelas para o mesmo ciclo de vida curto.
+    """
+    __tablename__ = "oauth_auth_requests"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # tambem usado como authorization code
+    client_id: Mapped[str] = mapped_column(String(64), index=True)
+    redirect_uri: Mapped[str] = mapped_column(Text)
+    scope: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    state: Mapped[str | None] = mapped_column(Text, nullable=True)
+    code_challenge: Mapped[str] = mapped_column(String(255))
+    resource: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.utcnow)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime)
+    authorized: Mapped[bool] = mapped_column(Boolean, default=False)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)

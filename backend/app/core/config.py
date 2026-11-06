@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     # YTDLP_COOKIES_FILE passa a apontar para esse arquivo (ver abaixo).
     YTDLP_COOKIES_CONTENT: str = ""
     INSTAGRAM_SESSION_ID: str = ""
+    # Base publica do proprio app (emissor/recurso OAuth do servidor MCP, e base
+    # dos links de download assinados). Se nao setada e a Railway tiver gerado um
+    # dominio publico (RAILWAY_PUBLIC_DOMAIN), deriva automaticamente dali.
+    PUBLIC_BASE_URL: str = "http://localhost:8000"
     class Config:
         env_file = ".env"
 
@@ -32,3 +36,9 @@ if settings.YTDLP_COOKIES_CONTENT and not settings.YTDLP_COOKIES_FILE:
     with open(_cookies_path, "w") as _f:
         _f.write(settings.YTDLP_COOKIES_CONTENT.replace("\\n", "\n"))
     settings.YTDLP_COOKIES_FILE = _cookies_path
+
+if settings.PUBLIC_BASE_URL == "http://localhost:8000":
+    import os as _os
+    _railway_domain = _os.environ.get("RAILWAY_PUBLIC_DOMAIN")
+    if _railway_domain:
+        settings.PUBLIC_BASE_URL = f"https://{_railway_domain}"

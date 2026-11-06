@@ -51,7 +51,7 @@ def _extract_frames(video_path: str, n: int = 5) -> list[str]:
     return frames
 
 
-def _ask_claude(content: list) -> str:
+def _ask_claude(content: list, transcript_text: str | None = None) -> str:
     prompt = (
         "Analise este conteudo visual com profundidade e responda em portugues usando exatamente este formato:\n\n"
         "**O QUE MOSTRA**\n"
@@ -63,6 +63,13 @@ def _ask_claude(content: list) -> str:
         "**PARA QUE SERVE**\n"
         "Em uma linha: qual e o objetivo deste conteudo (informar, entreter, vender, inspirar, emocionar...)?"
     )
+    if transcript_text:
+        prompt = (
+            f'Transcricao do audio deste conteudo:\n"""\n{transcript_text}\n"""\n\n'
+            "Use a transcricao acima como contexto adicional — ela pode conter nomes, cores, "
+            "numeros ou termos ditos em voz alta que ajudam a interpretar corretamente o que "
+            "aparece na imagem/video — e combine com a analise visual abaixo.\n\n" + prompt
+        )
     content_with_prompt = content + [{"type": "text", "text": prompt}]
     r = httpx.post(
         "https://api.anthropic.com/v1/messages",
@@ -77,7 +84,7 @@ def _ask_claude(content: list) -> str:
     return r.json()["content"][0]["text"]
 
 
-def analyze_media(path: str) -> str:
+def analyze_media(path: str, transcript_text: str | None = None) -> str:
     ext = Path(path).suffix.lower()
     if ext in VIDEO_EXTS:
         frames = _extract_frames(path, n=5)
@@ -90,4 +97,4 @@ def analyze_media(path: str) -> str:
         content = [_encode(path)]
     else:
         raise ValueError(f"Formato nao suportado para analise: {ext}")
-    return _ask_claude(content)
+    return _ask_claude(content, transcript_text)

@@ -7,6 +7,7 @@ from ..db import SessionLocal
 from ..models import Job, JobStatus, Transcript, Translation, SourceType, SpeakerProfile
 from ..core.config import settings
 from ..services import audio as audio_svc
+from ..services import media_cache
 from ..services.downloader import download_media, make_thumbnail, DownloadError
 from ..services.transcription import get_provider
 from ..services.translation import translate_segments
@@ -27,6 +28,7 @@ def process_job(job_id: int):
     workdir = os.path.join(settings.MEDIA_DIR, str(uuid.uuid4()))
     os.makedirs(workdir, exist_ok=True)
     remove_src_after_audio = False
+    src_is_shared_cache = False
     try:
         # 1. Obter midia
         if job.source_type == SourceType.link:
@@ -43,19 +45,38 @@ def process_job(job_id: int):
                     quality = meta.get("quality", "best")
                 except Exception:
                     media_type = job.auto_translate_to or "video"
-            info = download_media(job.source_url, workdir, audio_only=not keep,
-                                  media_type=media_type, selected_items=selected_items,
-                                  quality=quality)
+            audio_only = not keep
+            # Cache por URL: evita baixar de novo o mesmo link quando o usuario
+            # pede download + transcricao + analise em sequencia (ex: via MCP).
+            # Carrosseis com item selecionado ficam fora do cache (chave ambigua).
+            cached = media_cache.get_cached(job.source_url, media_type, quality, audio_only) \
+                if not selected_items else None
+            if cached:
+                if keep:
+                    # precisa de uma copia propria do job (o cache compartilhado fica intacto)
+                    local_path = os.path.join(workdir, "cached" + os.path.splitext(cached["path"])[1])
+                    shutil.copy2(cached["path"], local_path)
+                    info = {**cached, "path": local_path}
+                else:
+                    info = cached
+                    src_is_shared_cache = True  # so leitura: nao apagar o arquivo compartilhado
+            else:
+                info = download_media(job.source_url, workdir, audio_only=audio_only,
+                                      media_type=media_type, selected_items=selected_items,
+                                      quality=quality)
+                if not selected_items:
+                    media_cache.store(job.source_url, media_type, quality, audio_only, info)
             job.media_path = info["path"] if keep else None
             if job.download_only:
                 job.auto_translate_to = None
                 if job.media_path:
                     job.thumbnail_path = make_thumbnail(job.media_path, workdir)
-                elif os.path.exists(info["path"]):
+                elif not src_is_shared_cache and os.path.exists(info["path"]):
                     # download descartavel (nao mantido): nada mais vai referencia-lo
                     os.remove(info["path"])
             src = info["path"]
             job.original_filename = info.get("title")
+            job.duration_seconds = info.get("duration")
         else:
             src = job.media_path
 
@@ -68,8 +89,9 @@ def process_job(job_id: int):
         _set(db, job, JobStatus.extracting, 30)
         audio_path = os.path.join(workdir, "audio.mp3")
         audio_svc.extract_audio(src, audio_path)
-        if remove_src_after_audio and os.path.exists(src):
+        if remove_src_after_audio and not src_is_shared_cache and os.path.exists(src):
             # video original ja nao e mais necessario apos extrair o audio
+            # (preservado se vier do cache compartilhado: outra tool pode reusar)
             os.remove(src)
         job.audio_path = audio_path
         job.duration_seconds = audio_svc.probe_duration(audio_path)

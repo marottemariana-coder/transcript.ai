@@ -6,6 +6,13 @@ from ...core.config import settings
 from ..audio import split_if_needed, probe_duration
 
 
+NO_SPEECH_PROB_THRESHOLD = 0.6
+# Acima disso o segmento e quase sempre alucinacao do Whisper em trecho sem fala
+# (so musica/silencio) — o exemplo classico e "Thanks for watching!" em video mudo.
+# verbose_json ja devolve no_speech_prob por segmento, entao filtra sem precisar
+# de um passo de VAD separado.
+
+
 class WhisperProvider:
     name = "whisper"
     supports_diarization = False
@@ -13,12 +20,14 @@ class WhisperProvider:
 
     def transcribe(self, audio_path: str) -> dict:
         chunks = split_if_needed(audio_path, tempfile.mkdtemp())
-        segments, full_text, offset = [], [], 0.0
+        segments, offset = [], 0.0
         language = None
         for chunk in chunks:
             data = self._call(chunk)
             language = language or data.get("language")
             for seg in data.get("segments", []):
+                if seg.get("no_speech_prob", 0) > NO_SPEECH_PROB_THRESHOLD:
+                    continue
                 segments.append({
                     "start": seg["start"] + offset,
                     "end": seg["end"] + offset,
@@ -30,9 +39,8 @@ class WhisperProvider:
                         if seg["start"] <= w["start"] < seg["end"]
                     ],
                 })
-            full_text.append(data.get("text", ""))
             offset += probe_duration(chunk)
-        return {"text": " ".join(full_text).strip(), "segments": segments, "language": language}
+        return {"text": " ".join(s["text"] for s in segments).strip(), "segments": segments, "language": language}
 
     def _call(self, path: str) -> dict:
         with open(path, "rb") as f:
