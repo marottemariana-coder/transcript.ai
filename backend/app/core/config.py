@@ -30,7 +30,10 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
-if settings.YTDLP_COOKIES_CONTENT and not settings.YTDLP_COOKIES_FILE:
+# YTDLP_COOKIES_CONTENT tem prioridade: antes ele era ignorado sempre que
+# YTDLP_COOKIES_FILE tambem estava setado (caso da Railway), e o yt-dlp ficava
+# com um arquivo de cookies velho/inexistente -> YouTube pedia "confirm you're not a bot".
+if settings.YTDLP_COOKIES_CONTENT:
     import os as _os
     _cookies_path = _os.path.join(_os.sep, "tmp", "yt_cookies.txt")
     with open(_cookies_path, "w") as _f:

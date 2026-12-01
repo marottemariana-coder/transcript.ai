@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from mcp.server.transport_security import TransportSecuritySettings
 from .core.config import settings
 from .db import Base, engine
-from .api import auth, jobs, transcripts, analyze
+from .api import auth, jobs, transcripts, analyze, envio
 from .mcp.provider import router as oauth_login_router
 from .mcp.server import auth_routes, mcp
 
@@ -26,6 +26,7 @@ app.include_router(auth.router)
 app.include_router(jobs.router)
 app.include_router(transcripts.router)
 app.include_router(analyze.router)
+app.include_router(envio.router)
 app.include_router(oauth_login_router)
 
 

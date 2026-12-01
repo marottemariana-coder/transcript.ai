@@ -316,6 +316,12 @@ def download_media(url: str, out_dir: str, audio_only: bool = True,
                 "ou publico especifico) e so pode ser visto por quem esta logado. Sem uma sessao "
                 "conectada (cookies), o download nao e possivel para este link especifico."
             )
+        if "not a bot" in msg_lower or "sign in to confirm" in msg_lower:
+            raise DownloadError(
+                "O YouTube bloqueou o download pedindo confirmacao de que nao e um robo. "
+                "Os cookies do YouTube configurados no servidor (YTDLP_COOKIES_CONTENT) "
+                "estao ausentes ou expiraram e precisam ser renovados."
+            )
         if "private" in msg_lower or "login" in msg_lower:
             raise DownloadError("Conteudo privado ou que exige login.")
         # Instagram photo post: yt-dlp says "no video" when called as video — retry as photo

@@ -11,7 +11,7 @@ from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
 from ..core.config import settings
-from ..core.security import create_token
+from ..core.security import create_token, create_upload_token
 from ..db import SessionLocal
 from ..models import Job, JobStatus, Plan, SourceType, User
 from ..services.analyzer import analyze_media
@@ -64,7 +64,8 @@ async def _wait_for_job(job_id: int, ctx: Context) -> dict:
         await ctx.report_progress(progress, 100, message=f"status: {status.value}")
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
         waited += POLL_INTERVAL_SECONDS
-    return {"status": "processing", "job_id": job_id}
+    return {"status": "processing", "job_id": job_id,
+            "aviso": "Ainda processando. Chame ver_transcricao com este job_id daqui a pouco."}
 
 
 async def baixar_video(url: str, ctx: Context) -> dict:
@@ -167,6 +168,11 @@ async def transcrever_video(url: str, ctx: Context, idioma: str | None = None) -
         db.close()
 
     process_job.delay(job_id)
+    return await _transcript_result(job_id, ctx)
+
+
+async def _transcript_result(job_id: int, ctx: Context) -> dict:
+    """Espera o job e monta a resposta de transcricao (usada por transcrever_video e ver_transcricao)."""
     result = await _wait_for_job(job_id, ctx)
     if result["status"] != "done":
         return result
@@ -178,12 +184,64 @@ async def transcrever_video(url: str, ctx: Context, idioma: str | None = None) -
         texto = t.text if t else ""
         out = {
             "status": "done",
+            "job_id": job_id,
+            "arquivo": job.original_filename,
             "idioma_detectado": job.detected_language,
             "texto": texto,
             "segmentos": t.segments if t else [],
         }
+        if t and job.auto_translate_to:
+            trad = next((tr for tr in t.translations if tr.target_language == job.auto_translate_to), None)
+            if trad:
+                out["traducao"] = {"idioma": trad.target_language, "texto": trad.text}
         if not texto.strip():
             out["aviso"] = "Sem fala detectada no audio (pode ser so musica, silencio ou efeitos sonoros)."
         return out
     finally:
         db.close()
+
+
+async def link_para_enviar_video(ctx: Context, idioma: str | None = None) -> dict:
+    """Use quando a pessoa quiser transcrever um video/audio que esta no computador
+    ou celular dela (arquivo anexado no chat ou sem link publico). O Claude nao
+    consegue repassar arquivos para esta ferramenta, entao ela gera um link de envio
+    valido por 1 hora: entregue o link para a pessoa abrir, enviar o arquivo e
+    avisar quando terminar; depois chame ver_transcricao. Se "idioma" (ex: "en")
+    for informado, a transcricao tambem sera traduzida para esse idioma.
+    """
+    user_id = _current_pro_user_id()
+    link = f"{settings.PUBLIC_BASE_URL}/enviar?t={create_upload_token(user_id, idioma)}"
+    return {
+        "link": link,
+        "validade_minutos": 60,
+        "instrucoes": "Abra o link, escolha o arquivo e envie. Quando aparecer 'Pronto', volte aqui e diga 'enviei'.",
+    }
+
+
+async def ver_transcricao(ctx: Context, job_id: int | None = None) -> dict:
+    """Busca o resultado de uma transcricao. Sem job_id, pega o envio mais recente
+    da pessoa (o arquivo que ela acabou de mandar pelo link de link_para_enviar_video).
+    Com job_id, busca aquele job especifico (ex: um transcrever_video que devolveu
+    status "processing"). Retorna texto completo, segmentos com timestamps e,
+    se pedida, a traducao.
+    """
+    user_id = _current_pro_user_id()
+    db = SessionLocal()
+    try:
+        if job_id is None:
+            job = (db.query(Job)
+                   .filter(Job.user_id == user_id, Job.source_type == SourceType.upload)
+                   .order_by(Job.created_at.desc())
+                   .first())
+            if not job:
+                raise ToolError("Nenhum arquivo enviado ainda. Gere um link com link_para_enviar_video.")
+        else:
+            job = db.get(Job, job_id)
+            if not job or job.user_id != user_id:
+                raise ToolError("Transcricao nao encontrada.")
+        if job.download_only:
+            raise ToolError("Esse job foi so de download, nao tem transcricao.")
+        found_id = job.id
+    finally:
+        db.close()
+    return await _transcript_result(found_id, ctx)
