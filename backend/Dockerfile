@@ -1,5 +1,10 @@
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y ffmpeg && rm -rf /var/lib/apt/lists/*
+# O YouTube exige resolver um desafio em JavaScript para liberar os formatos de
+# video; sem um runtime JS o yt-dlp so encontra a thumbnail ("No video formats
+# found"). Deno e o runtime padrao do yt-dlp; o script solucionador vem do
+# extra yt-dlp[default] (pacote yt-dlp-ejs) no requirements.txt.
+COPY --from=denoland/deno:bin-2.9.7 /deno /usr/local/bin/deno
 WORKDIR /code
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

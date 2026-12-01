@@ -325,7 +325,8 @@ def download_media(url: str, out_dir: str, audio_only: bool = True,
         if "private" in msg_lower or "login" in msg_lower:
             raise DownloadError("Conteudo privado ou que exige login.")
         # Instagram photo post: yt-dlp says "no video" when called as video — retry as photo
-        if "no video" in msg_lower and media_type not in ("photo", "audio"):
+        if ("no video" in msg_lower and media_type not in ("photo", "audio")
+                and detect_platform(url) != "youtube"):
             try:
                 return _download_photos(url, out_dir)
             except (DownloadError, Exception):
